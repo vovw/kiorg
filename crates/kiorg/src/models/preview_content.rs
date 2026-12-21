@@ -313,20 +313,24 @@ impl ImageMeta {
         }
     }
 
-    /// Creates a new ImageMeta with a URI (for animated images like GIFs)
-    pub fn from_uri(
+    /// Creates a new ImageMeta from encoded bytes (for animated images like GIFs)
+    pub fn from_bytes(
         title: impl Into<String>,
         metadata: HashMap<String, String>,
         uri: String,
+        bytes: Vec<u8>,
         exif_data: Option<HashMap<String, String>>,
     ) -> Self {
-        let image = egui::Image::new(egui::widgets::ImageSource::Uri(uri.into()));
+        let image = egui::Image::new(egui::widgets::ImageSource::Bytes {
+            uri: uri.into(),
+            bytes: bytes.into(),
+        });
         Self {
             title: title.into(),
             metadata,
             exif_data,
             image,
-            _texture_handle: None, // No texture handle for URI-based images
+            _texture_handle: None, // Managed by egui's animated image loader
         }
     }
 

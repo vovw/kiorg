@@ -92,10 +92,33 @@ pub fn render(
     }
 }
 
-/// Generate a URI for an image file path
-#[inline]
-fn image_path_to_uri(path: &Path) -> String {
-    format!("file://{}", path.display())
+const MAX_CACHED_GIF_URIS: usize = 4;
+
+/// Keep at most `MAX_CACHED_GIF_URIS` decoded GIFs in egui's loader cache without
+/// calling `forget_all()` and evicting unrelated images.
+fn track_gif_uri(ctx: &egui::Context, uri: &str) {
+    use std::collections::VecDeque;
+    use std::sync::{Mutex, OnceLock};
+
+    static RECENT_GIFS: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
+    let evicted = {
+        let mut recent = RECENT_GIFS
+            .get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_CACHED_GIF_URIS)))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(pos) = recent.iter().position(|u| u == uri) {
+            recent.remove(pos);
+        }
+        recent.push_front(uri.to_string());
+        if recent.len() > MAX_CACHED_GIF_URIS {
+            recent.pop_back()
+        } else {
+            None
+        }
+    };
+    if let Some(old_uri) = evicted {
+        ctx.forget_image(&old_uri);
+    }
 }
 
 /// Decode to sRGB: most HEIC photos are Display P3, which the `image` decoder leaves unconverted
@@ -208,21 +231,18 @@ pub fn read_image_with_metadata(
 
         // Add format-specific metadata
         if format == ImageFormat::Gif {
-            // For GIF files, use URI source to enable animation
-            let uri = image_path_to_uri(&entry.path);
-            // need to manually clear cache to reload the gif if there is a
-            // change in content.
-            //
-            // ctx.forget_image(&uri) won't work because internal egui animation
-            // code creates one uri per gif animation frame.
-            for loader in ctx.loaders().image.lock().iter() {
-                loader.forget_all();
-            }
-            let meta = crate::models::preview_content::ImageMeta::from_uri(
-                title, metadata, uri, exif_data,
+            // Content-hash the GIF bytes so modified files (including symlink targets
+            // and non-UTF-8 paths) reload cleanly without calling `loader.forget_all()`.
+            let bytes =
+                std::fs::read(&entry.path).map_err(|e| format!("failed to read GIF image: {e}"))?;
+            let content_hash = ahash::RandomState::with_seeds(0, 0, 0, 0).hash_one(&bytes);
+            let uri = format!("bytes://kiorg_gif_{content_hash:x}.gif");
+            track_gif_uri(ctx, &uri);
+            let meta = crate::models::preview_content::ImageMeta::from_bytes(
+                title, metadata, uri, bytes, exif_data,
             );
 
-            // Skip cache saving for GIF as requested
+            // Skip disk cache saving for animated GIFs
             return Ok(meta);
         }
 
