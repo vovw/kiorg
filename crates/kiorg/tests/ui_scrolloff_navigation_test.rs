@@ -242,6 +242,15 @@ fn test_scrolloff_keeps_view_still_mid_list() {
     );
 }
 
+fn wheel_harness(temp_dir: &tempfile::TempDir) -> ui_test_helpers::TestHarness<'_> {
+    let mut harness = TestHarnessBuilder::new().with_temp_dir(temp_dir).build();
+    // A delayed filesystem refresh would scroll the selected first row back into
+    // view. Disconnect the watcher and drain queued changes before scrolling.
+    harness.state_mut().fs_watcher = notify::recommended_watcher(|_| {}).unwrap();
+    harness.step();
+    harness
+}
+
 /// Sends a raw vertical wheel delta (negative scrolls toward the end of the
 /// list).
 fn wheel_by(harness: &mut ui_test_helpers::TestHarness, delta_y: f32) {
@@ -261,7 +270,7 @@ fn wheel_by(harness: &mut ui_test_helpers::TestHarness, delta_y: f32) {
 fn test_scroll_snaps_to_end_when_last_row_partially_revealed() {
     let temp_dir = tempdir().unwrap();
     create_directories(&temp_dir);
-    let mut harness = TestHarnessBuilder::new().with_temp_dir(&temp_dir).build();
+    let mut harness = wheel_harness(&temp_dir);
 
     let initial = snapshot(&mut harness);
     assert_eq!(initial.offset_y, 0.0, "list should start unscrolled");
@@ -283,7 +292,7 @@ fn test_scroll_snaps_to_end_when_last_row_partially_revealed() {
 fn test_scroll_does_not_snap_when_more_than_a_row_remains() {
     let temp_dir = tempdir().unwrap();
     create_directories(&temp_dir);
-    let mut harness = TestHarnessBuilder::new().with_temp_dir(&temp_dir).build();
+    let mut harness = wheel_harness(&temp_dir);
 
     let initial = snapshot(&mut harness);
     let max_offset = initial.content_height - initial.viewport_height;
@@ -302,7 +311,7 @@ fn test_scroll_does_not_snap_when_more_than_a_row_remains() {
 fn test_repeated_upward_deltas_escape_the_end_snap() {
     let temp_dir = tempdir().unwrap();
     create_directories(&temp_dir);
-    let mut harness = TestHarnessBuilder::new().with_temp_dir(&temp_dir).build();
+    let mut harness = wheel_harness(&temp_dir);
 
     let initial = snapshot(&mut harness);
     let max_offset = initial.content_height - initial.viewport_height;
@@ -338,7 +347,7 @@ fn test_repeated_upward_deltas_escape_the_end_snap() {
 fn test_immediate_upward_reversal_after_snap_does_not_pull_back() {
     let temp_dir = tempdir().unwrap();
     create_directories(&temp_dir);
-    let mut harness = TestHarnessBuilder::new().with_temp_dir(&temp_dir).build();
+    let mut harness = wheel_harness(&temp_dir);
 
     let initial = snapshot(&mut harness);
     let max_offset = initial.content_height - initial.viewport_height;
